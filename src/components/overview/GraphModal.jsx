@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import ReactFlow, { Background, Controls, MarkerType, applyNodeChanges } from 'reactflow';
 import 'reactflow/dist/style.css';
 import './GraphModal.css';
+import { getGraph, setGraph } from '../../utils/graphCache';
 
 const MONITOR_API = `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/monitor`;
 
@@ -287,12 +288,24 @@ export default function GraphModal({ clientId, clientName, isDemo, onClose }) {
     if (!clientId) return;
     setLoading(true);
     setSelectedNode(null);
+
+    const cached = getGraph(clientId);
+    if (cached) {
+      const { nodes: n, edges: e } = apiToFlow(cached, setSelectedNode, isDemo, clientId);
+      setGraphData(cached);
+      setNodes(n);
+      setEdges(e);
+      setLoading(false);
+      return;
+    }
+
     const url = isDemo
       ? `${MONITOR_API}/graph/${clientId}/demo`
       : `${MONITOR_API}/graph/${clientId}`;
     fetch(url)
       .then(r => r.json())
       .then(data => {
+        setGraph(clientId, data);
         setGraphData(data);
         const { nodes: n, edges: e } = apiToFlow(data, setSelectedNode, isDemo, clientId);
         setNodes(n);
