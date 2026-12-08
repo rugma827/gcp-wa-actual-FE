@@ -7,6 +7,7 @@ const MeetingPrepChatSummary = ({ meeting, meetingId }) => {
   if (!meeting) return null;
 
   const c       = meeting.client       || {};
+  const clientName = c.name || meeting.clientName || meeting.client_name || 'Client';
   // Navigate to /meeting-prep/{clientId} (static route) — not live- prefix
   const navTarget = c.clientId || c.customerId || meetingId;
   const risk    = meeting.risk         || {};
@@ -22,7 +23,7 @@ const MeetingPrepChatSummary = ({ meeting, meetingId }) => {
       <div className="mpc-header">
         <div className="mpc-header-left">
           <span className="mpc-label">MEETING BRIEF</span>
-          <span className="mpc-name">{c.name || 'Client'}</span>
+          <span className="mpc-name">{clientName}</span>
           <div className="mpc-meta">
             {c.tier && <span className="mpc-pill"><Shield size={10} />{c.tier}</span>}
             {c.aum  && <span className="mpc-pill">{typeof c.aum === 'number' ? `$${c.aum.toLocaleString()}` : c.aum} AUM</span>}

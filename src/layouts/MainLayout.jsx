@@ -175,12 +175,14 @@ const MainLayout = ({ children, activeTab, onTabChange, isChatExpanded, onChatCl
             <div className="ticker-divider" />
             <div className="ticker-item">
               <span className="ticker-label">AUM</span>
-              <span className="ticker-value ticker-value--positive">$6.2M <span className="ticker-change">+0.05%</span></span>
+              <span className="ticker-value ticker-value--positive">
+                {ticker?.aum ? `$${(ticker.aum / 1e6).toFixed(1)}M` : '$6.2M'}
+              </span>
             </div>
             <div className="ticker-divider" />
             <div className="ticker-item">
               <span className="ticker-label">CLIENTS</span>
-              <span className="ticker-value">250</span>
+              <span className="ticker-value">{ticker?.clients ?? 250}</span>
             </div>
           </div>
           <div className="main-layout__user-profile" ref={profileRef}>

@@ -234,13 +234,16 @@ const SectionResult = ({ section, data }) => {
     </div>
   );
 
-  const renderOutput = () => (
+  const renderOutput = () => {
+    const filename = data.pdf_path?.split(/[\/\\]/).pop();
+    const isValidPdf = filename?.endsWith('.pdf');
+    return (
     <div className="section-data output-section">
-      {data.pdf_path && (
+      {isValidPdf ? (
         <div className="pdf-success">
           <p>{data.message}</p>
           <a 
-            href={apiService.getDownloadUrl(data.pdf_path.split(/[\/\\]/).pop())}
+            href={apiService.getDownloadUrl(filename)}
             download
             className="pdf-download-btn"
             target="_blank"
@@ -249,12 +252,17 @@ const SectionResult = ({ section, data }) => {
             Download PDF Report
           </a>
         </div>
-      )}
+      ) : data.pdf_path ? (
+        <div className="pdf-error">
+          <p>PDF generation failed. Please try again.</p>
+        </div>
+      ) : null}
       {data.summary && (
         <p className="report-summary">{data.summary}</p>
       )}
     </div>
-  );
+    );
+  };
 
   const renderDefault = () => (
     <div className="section-data">

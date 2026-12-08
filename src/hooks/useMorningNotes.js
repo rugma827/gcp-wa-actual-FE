@@ -155,9 +155,66 @@ Equities: Growth and high-beta mega-cap tech lead pre-market declines, while def
     try {
       if (DUMMY_OUTPUT) {
         applyData({ output: DUMMY_OUTPUT, timestamp: new Date().toISOString(), topics_covered: ['Macro', 'Equities', 'Fixed Income'] }, false);
-      } else {
-        applyData({ output: '', timestamp: new Date().toISOString(), topics_covered: [] }, false);
+        return;
       }
+
+      // Check today's cached note first (unless forcing refresh)
+      if (!forceRefresh) {
+        const cachedDate = localStorage.getItem('mn_date');
+        const today = new Date().toISOString().slice(0, 10);
+        if (cachedDate === today) {
+          const cached = localStorage.getItem('mn_cache');
+          if (cached) {
+            try {
+              applyData(JSON.parse(cached), false);
+              return;
+            } catch { /* fall through to fetch */ }
+          }
+        }
+      } else {
+        localStorage.removeItem('mn_cache');
+        localStorage.removeItem('mn_date');
+      }
+
+      // On forceRefresh skip GET /today and go straight to generate with force:true
+      // On normal load try GET /today first to avoid unnecessary generation
+      let genData = null;
+      if (!forceRefresh) {
+        const todayRes = await fetch(getApiUrl('/api/morning-notes/today'));
+        const todayData = await todayRes.json();
+        if (todayData.success && todayData.data?.output) {
+          const today = new Date().toISOString().slice(0, 10);
+          const noteDate = todayData.timestamp?.slice(0, 10);
+          const stale = noteDate && noteDate < today;
+          const payload = { output: todayData.data.output, timestamp: todayData.timestamp, topics_covered: todayData.topics_covered || [] };
+          applyData(payload, stale);
+          localStorage.setItem('mn_cache', JSON.stringify(payload));
+          localStorage.setItem('mn_date', today);
+          return;
+        }
+      }
+
+      const config = getConfig();
+      const genRes = await fetch(getApiUrl('/api/morning-notes/generate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: forceRefresh, config }),
+      });
+      genData = await genRes.json();
+
+      if (genData.success && genData.data?.output && !isBackendError(genData.data.output)) {
+        const today = new Date().toISOString().slice(0, 10);
+        const payload = { output: genData.data.output, timestamp: genData.timestamp, topics_covered: genData.topics_covered || [] };
+        applyData(payload, false);
+        localStorage.setItem('mn_cache', JSON.stringify(payload));
+        localStorage.setItem('mn_date', today);
+      } else {
+        setError('Morning note generation failed');
+        setSections([]);
+      }
+    } catch (err) {
+      setError(err.message);
+      setSections([]);
     } finally {
       setLoading(false);
       setRefreshing(false);

@@ -53,9 +53,10 @@ const MeetingPrep = () => {
 
   // clientId for live events is 'live-{meetingId}' — extract the Google event ID
   const liveMeetingId = clientId?.startsWith('live-') ? clientId.slice(5) : null;
+  const strippedId = clientId?.startsWith('direct_') ? clientId.slice(7) : null;
   const liveResult = liveMeetingId
     ? results[liveMeetingId]
-    : (results[clientId] || results[`direct_${clientId}`] || null);
+    : (results[clientId] || results[`direct_${clientId}`] || (strippedId ? results[strippedId] : null) || null);
   const isGenerating = liveMeetingId ? !!generating[liveMeetingId] : false;
 
   const fmtMoney = (v) => typeof v === 'number' ? formatCurrency(v) : (v || 'N/A');
@@ -89,7 +90,7 @@ const MeetingPrep = () => {
       activity: r.activity || [],
       news: (r.fundNews || []).map(n => typeof n === 'string' ? { ticker: n.split(':')[0]?.trim(), fund_name: n.split(':')[0]?.trim(), weight_pct: null, summary: n.split(':').slice(1).join(':').trim() } : { ticker: n.ticker || '', fund_name: n.fund_name || n.ticker || '', weight_pct: n.weight_pct ?? null, summary: n.summary || n.headline || '' }),
       upcoming: r.upcomingMeetings || [],
-      angles: (r.discussionAngles || []).map((a, i) => typeof a === 'string' ? { title: `Discussion Strategy ${i + 1}`, desc: a } : { title: a.title || a.heading || `Discussion Strategy ${i + 1}`, desc: a.desc || a.description || a.summary || '' }),
+      angles: (r.discussionAngles || []).slice().sort((a, b) => (b.relevance_score ?? 0) - (a.relevance_score ?? 0)),
       actions: { primary: (Array.isArray(r.nextBestActions) ? r.nextBestActions : []).map(a => ({ label: a.label, desc: a.desc || a.rationale, reasoning: a.agentReasoning })) },
       pptxId: r.pptxIds?.[0] || r.pptxId || null,
       isLive: true,
@@ -124,21 +125,15 @@ const MeetingPrep = () => {
     );
   }
 
-  // Fall back to static data only when live data is missing or empty
-  const client   = live?.client?.name ? live.client : (CLIENT_DATA[clientId] || FALLBACK_CLIENT);
-  const holdings = (live?.holdings && (live.holdings.totalValue || live.holdings.performance?.length > 0))
-    ? live.holdings : (HOLDINGS_DATA[clientId] || HOLDINGS_DATA['15600001']);
-  const risk     = (live?.risk?.skillSections?.length > 0)
-    ? live.risk : (RISK_DATA[clientId] || RISK_DATA['15600001']);
-  const activity = (live?.activity?.length > 0)
-    ? live.activity : (ACTIVITY_DATA[clientId] || ACTIVITY_DATA['15600001'] || []);
-  const news     = formatNewsList((live?.news?.length > 0)
-    ? live.news : (CLIENT_NEWS[clientId] || CLIENT_NEWS['15600001'] || []));
-  const angles   = formatAnglesList((live?.angles?.length > 0)
-    ? live.angles : (DISCUSSION_ANGLES[clientId] || DISCUSSION_ANGLES['15600001'] || []));
-  const actions  = formatActionsObj((live?.actions?.primary?.length > 0)
-    ? live.actions : (RECOMMENDED_ACTIONS[clientId] || RECOMMENDED_ACTIONS['15600001'] || { primary: [] }));
-  const pptxId   = live?.pptxId || null;
+  // Fall back to static data for non-live clientIds
+  const client   = live?.client   || CLIENT_DATA[clientId]        || FALLBACK_CLIENT;
+  const holdings = live?.holdings || HOLDINGS_DATA[clientId]      || HOLDINGS_DATA['15600001'];
+  const risk     = live?.risk     || RISK_DATA[clientId]          || RISK_DATA['15600001'];
+  const activity = live?.activity || ACTIVITY_DATA[clientId]      || ACTIVITY_DATA['15600001'];
+  const news     = formatNewsList(live?.news || CLIENT_NEWS[clientId] || CLIENT_NEWS['15600001'] || []);
+  const angles   = formatAnglesList(live?.angles || DISCUSSION_ANGLES[clientId] || DISCUSSION_ANGLES['15600001'] || []);
+  const actions  = formatActionsObj(live?.actions || RECOMMENDED_ACTIONS[clientId] || RECOMMENDED_ACTIONS['15600001'] || { primary: [] });
+  const pptxId   = live?.pptxId   || null;
 
   const isEnhanced = live?.isLive || clientId === 'C005' || clientId === 'C012';
 

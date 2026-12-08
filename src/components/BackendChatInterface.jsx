@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Component } from 'react';
 import { Send, Sparkles, CheckCircle2, XCircle, ArrowUp, ArrowDown, Loader } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAssist } from '../contexts/AssistContext';
@@ -11,6 +11,15 @@ import RebalancingChatSummary from './RebalancingChatSummary';
 import MeetingPrepChatSummary from './MeetingPrepChatSummary';
 import AgentTrace from '../components/AgentTrace';
 import SectionResult from '../components/SectionResult';
+
+class SectionErrorBoundary extends Component {
+  state = { error: null };
+  static getDerivedStateFromError(e) { return { error: e }; }
+  render() {
+    if (this.state.error) return <div style={{ color: 'var(--error, #ef4444)', fontSize: '0.8rem', padding: '0.5rem' }}>Section render error: {this.state.error.message}</div>;
+    return this.props.children;
+  }
+}
 
 // ── Auth headers helper ───────────────────────────────────────────────────────
 function _authHeaders() {
@@ -26,7 +35,9 @@ const BackendChatInterface = ({ onClose }) => {
   const { userId } = useAuth();
 
   // ── State ─────────────────────────────────────────────────────────────────
-  const { messages, setMessages, activityRefreshKey, setActivityRefreshKey, pendingParamsRef, pendingIntentRef } = useAssist();
+  const { messages, setMessages, activityRefreshKey, setActivityRefreshKey } = useAssist();
+  const messagesStateRef = useRef([]);
+  useEffect(() => { messagesStateRef.current = messages; }, [messages]);
   const { setResult: setMeetingResult } = useMeetingPrep();
   const [isLoading, setIsLoading] = useState(false);
 
@@ -35,7 +46,7 @@ const BackendChatInterface = ({ onClose }) => {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   // ── Message helpers ───────────────────────────────────────────────────────
-  const _addMsg = (msg) => setMessages(prev => [...prev, { id: Date.now() + Math.random(), timestamp: Date.now(), ...msg }]);
+  const _addMsg = (msg) => setMessages(prev => [...prev, { id: crypto.randomUUID(), timestamp: Date.now(), ...msg }]);
 
   const _replaceMsg = (tempId, msg) =>
     setMessages(prev => prev.map(m => m.id === tempId ? { ...m, ...msg, id: tempId } : m));
@@ -111,20 +122,13 @@ const BackendChatInterface = ({ onClose }) => {
     _addMsg({ sender: 'user', text: userText });
     setIsLoading(true);
 
-    // Only send history for follow-up param gathering (no action word in current message).
-    // If the current message has an action word, send empty history — the LLM must classify
-    // from the current message alone, not be influenced by previous module results.
-    const ACTION_WORDS = /\b(rebalance|rebalancing|report|generate|prepare|brief|research|meeting prep|meeting brief)\b/i;
-    const hasActionWord = ACTION_WORDS.test(userText);
-    const history = hasActionWord ? [] : messages
+    // Send last 6 text turns as history — LLM uses this to fill missing params from follow-ups
+    const history = messagesStateRef.current
       .filter(m => (m.sender === 'user' || m.sender === 'assistant') && m.text && !m.isRebalancing && !m.isMeetingCard && !m.researchData && !m.sections)
-      .slice(-4)
+      .slice(-6)
       .map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text || '' }));
 
-    // Merge any accumulated params into the message context
-    const accumulatedParams = pendingParamsRef.current;
-
-    const loadingId = Date.now() + Math.random();
+    const loadingId = crypto.randomUUID();
     _addMsg({ id: loadingId, sender: 'assistant', isLoading: true, progressPct: 0, progressMsg: 'Thinking...' });
 
     try {
@@ -136,8 +140,6 @@ const BackendChatInterface = ({ onClose }) => {
           session_id: getSessionId() || 'default',
           conversation_history: history,
           user_id: userId || 'default',
-          ...(pendingIntentRef.current ? { pending_intent: pendingIntentRef.current } : {}),
-          ...(Object.keys(accumulatedParams).length > 0 ? { accumulated_params: accumulatedParams } : {}),
         }),
       });
 
@@ -152,24 +154,15 @@ const BackendChatInterface = ({ onClose }) => {
 
       // Unknown intent — polite rejection
       if (intent === 'unknown') {
-        pendingParamsRef.current = {};
-        pendingIntentRef.current = null;
         _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, text: reply });
         return;
       }
 
-      // Missing params — follow-up question, accumulate what we have
+      // Missing params — follow-up question
       if (!dispatch) {
-        pendingIntentRef.current = intent;
-        // Merge any params the LLM already extracted
-        if (data.params) Object.assign(pendingParamsRef.current, data.params);
         _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, text: reply });
         return;
       }
-
-      // Dispatched — clear accumulated state
-      pendingParamsRef.current = {};
-      pendingIntentRef.current = null;
 
       // Handle result by type
       const r = result || {};
@@ -236,10 +229,17 @@ const BackendChatInterface = ({ onClose }) => {
         const reportData = r.data;
         setActivityRefreshKey(k => k + 1);
         if (reportData?.sections?.length) {
-          // Full report — multiple sections
-          _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, sections: reportData.sections, clientName: result?.params?.client_name });
+          // Extract pdf_path from output section if present
+          const outputSec = reportData.sections.find(s => s.section === 'output');
+          const pdfPath = outputSec?.data?.pdf_path || null;
+          const pdfFilename = pdfPath ? pdfPath.split(/[\/\\]/).pop() : null;
+          _replaceMsg(loadingId, {
+            sender: 'assistant', isLoading: false,
+            sections: reportData.sections,
+            clientName: data.params?.client_name,
+            pdfFilename,
+          });
         } else if (reportData?.type === 'result' && reportData?.data) {
-          // Single section — render as one section card
           _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, sections: [{ section: reportData.section, title: reportData.message, data: reportData.data }] });
         } else {
           _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, text: reportData?.message || 'Report generated.' });
@@ -256,14 +256,14 @@ const BackendChatInterface = ({ onClose }) => {
     } finally {
       setIsLoading(false);
     }
-  }, [messages, userId, _subscribeProgress]);
+  }, [userId, _subscribeProgress]);
 
   // ── Rebalance confirm (borderline ask) ──────────────────────────────────
   const handleRebalanceConfirm = useCallback(async (msg) => {
-    const loadingId = Date.now() + Math.random();
-    // Replace the confirm bubble with a loading bubble
+    // Update the confirm bubble in-place to a loading state, keep its id
+    const bubbleId = msg.id;
     setMessages(prev => prev.map(m =>
-      m.isRebalanceConfirm && m.confirmClientId === msg.confirmClientId
+      m.id === bubbleId
         ? { ...m, isRebalanceConfirm: false, isLoading: true, progressPct: 10, progressMsg: 'Starting rebalance...' }
         : m
     ));
@@ -276,24 +276,15 @@ const BackendChatInterface = ({ onClose }) => {
       const data = await res.json();
       const r = data?.result || {};
       if (r.type === 'rebalance_pending') {
-        // Find the bubble we just updated and subscribe SSE on it
-        setMessages(prev => {
-          const bubble = prev.find(m => m.confirmClientId === msg.confirmClientId);
-          if (bubble) _subscribeProgress(r.task_id, bubble.id, () => setActivityRefreshKey(k => k + 1));
-          return prev;
-        });
+        _subscribeProgress(r.task_id, bubbleId, () => setActivityRefreshKey(k => k + 1));
       } else if (r.type === 'error') {
         setMessages(prev => prev.map(m =>
-          m.confirmClientId === msg.confirmClientId
-            ? { ...m, isLoading: false, text: r.message }
-            : m
+          m.id === bubbleId ? { ...m, isLoading: false, text: r.message } : m
         ));
       }
     } catch {
       setMessages(prev => prev.map(m =>
-        m.confirmClientId === msg.confirmClientId
-          ? { ...m, isLoading: false, text: 'Connection error. Please try again.' }
-          : m
+        m.id === bubbleId ? { ...m, isLoading: false, text: 'Connection error. Please try again.' } : m
       ));
     }
   }, [userId, _subscribeProgress]);
@@ -481,9 +472,12 @@ const BackendChatInterface = ({ onClose }) => {
                       <MeetingPrepChatSummary meeting={msg.meetingData} meetingId={msg.meetingId} />
                     ) : msg.sections?.length > 0 ? (
                       <div className="sections-list">
-                        {msg.clientName && <div className="report-preview-header">Report Preview for {msg.clientName}</div>}
                         {msg.sections.map((sec, idx) => (
-                          <div key={idx} className="section-item"><SectionResult section={sec.section} data={sec.data} /></div>
+                          <div key={idx} className="section-item">
+                            <SectionErrorBoundary>
+                              <SectionResult section={sec.section} data={sec.data} />
+                            </SectionErrorBoundary>
+                          </div>
                         ))}
                       </div>
                     ) : msg.data ? (

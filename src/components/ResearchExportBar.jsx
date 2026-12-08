@@ -22,7 +22,7 @@ const ExportButton = ({ type, reportId, filename, onPreview }) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { download_url } = await res.json();
       setState('idle');
-      const _publicBackend = import.meta.env.VITE_BACKEND_URL || 'https://wealth-advisory.44-217-187-6.sslip.io:8000';
+      const _publicBackend = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
       const previewProxyUrl = `${_publicBackend}/research/preview/${reportId}/${type}`;
       onPreview({ type, filename, presignedUrl: download_url, previewProxyUrl });
     } catch (err) {
