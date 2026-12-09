@@ -227,23 +227,25 @@ const BackendChatInterface = ({ onClose }) => {
       }
 
       if (r.type === 'report') {
-        const reportData = r.data?.sections ? r.data : r.data?.data;
         setActivityRefreshKey(k => k + 1);
-        if (reportData?.sections?.length) {
-          // Extract pdf_path from output section if present
-          const outputSec = reportData.sections.find(s => s.section === 'output');
+        // r.data is always the orchestrator response directly
+        // full report:    { type: 'complete', sections: [...] }
+        // single section: { type: 'result',   section, data: {...} }
+        const orchestratorResp = r.data;
+        if (orchestratorResp?.sections?.length) {
+          const outputSec = orchestratorResp.sections.find(s => s.section === 'output');
           const pdfPath = outputSec?.data?.pdf_path || null;
           const pdfFilename = pdfPath ? pdfPath.split(/[\/\\]/).pop() : null;
           _replaceMsg(loadingId, {
             sender: 'assistant', isLoading: false,
-            sections: reportData.sections,
+            sections: orchestratorResp.sections,
             clientName: data.params?.client_name,
             pdfFilename,
           });
-        } else if (reportData?.type === 'result' && reportData?.data) {
-          _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, sections: [{ section: reportData.section, title: reportData.message, data: reportData.data }] });
+        } else if (orchestratorResp?.type === 'result' && orchestratorResp?.data) {
+          _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, sections: [{ section: orchestratorResp.section, title: orchestratorResp.message, data: orchestratorResp.data }] });
         } else {
-          _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, text: reportData?.message || 'Report generated.' });
+          _replaceMsg(loadingId, { sender: 'assistant', isLoading: false, text: orchestratorResp?.message || 'Report generated.' });
         }
         return;
       }
