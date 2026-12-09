@@ -40,6 +40,7 @@ const BackendChatInterface = ({ onClose }) => {
   useEffect(() => { messagesStateRef.current = messages; }, [messages]);
   const { setResult: setMeetingResult } = useMeetingPrep();
   const [isLoading, setIsLoading] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const messagesRef = useRef(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -226,7 +227,7 @@ const BackendChatInterface = ({ onClose }) => {
       }
 
       if (r.type === 'report') {
-        const reportData = r.data;
+        const reportData = r.data?.sections ? r.data : r.data?.data;
         setActivityRefreshKey(k => k + 1);
         if (reportData?.sections?.length) {
           // Extract pdf_path from output section if present
@@ -293,9 +294,10 @@ const BackendChatInterface = ({ onClose }) => {
   const handleSubmit = (e) => {
     e.preventDefault();
     const input = e.target.elements.chatInput.value.trim();
-    if (!input || isLoading) return;
+    if (!input || isLoading || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     e.target.reset();
-    _send(input);
+    _send(input).finally(() => { isSubmittingRef.current = false; });
   };
 
   // ── Suggested prompt click ────────────────────────────────────────────────
